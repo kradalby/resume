@@ -7,7 +7,7 @@
     "test": "elm-test"
   },
   "repository": "git+https://github.com/kradalby/resume.git",
-  "license": "MIT",
+  "license": "EUPL-1.2",
   "private": true,
   "sideEffects": false,
   "dependencies": {
