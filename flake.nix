@@ -21,15 +21,14 @@
           inherit system;
         };
 
+        inherit (pkgs) lib;
+
         devDeps = with pkgs;
           [
             nodejs
             yarn
             prek
             gnumake
-          ]
-          ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-            xvfb-run
           ];
 
         # treefmt: single source of truth for formatting (elm, nix, web).
@@ -42,9 +41,7 @@
 
         # Full parcel bundle (Elm + SCSS + assets) built entirely in Nix.
         # JS deps come from the yarn.lock via fetchYarnDeps; Elm packages via
-        # fetchElmDeps. The electron PDF render + Pages deploy remain in the
-        # workflow (they need a headless browser), but the buildable artifact
-        # — the static site — is reproducible here.
+        # fetchElmDeps.
         build = pkgs.stdenv.mkDerivation {
           pname = "resume";
           version = "1.0.0";
@@ -61,7 +58,7 @@
 
           yarnOfflineCache = pkgs.fetchYarnDeps {
             yarnLock = ./yarn.lock;
-            hash = "sha256-N6tj5o/8zpifzmkEs9vDATu2Z884G+fjGzbKGxwgfzk=";
+            hash = "sha256-YhVVc5yisvsWCVzd0bf1tuSFY7cFPGiyBjLBN1mRHqg=";
           };
 
           configurePhase = ''
@@ -69,10 +66,9 @@
             export HOME="$TMPDIR"
             yarn config --offline set yarn-offline-mirror "$yarnOfflineCache"
             fixup-yarn-lock yarn.lock
-            # --ignore-scripts: electron-pdf (binary download) and node-sass
-            # (native build) postinstalls aren't needed to build the bundle and
-            # fail offline. SCSS is compiled by @parcel/transformer-sass
-            # (dart-sass); the PDF render is a separate publish step.
+            # --ignore-scripts: node-sass' postinstall (native build) isn't
+            # needed to build the bundle and fails offline. SCSS is compiled by
+            # @parcel/transformer-sass (dart-sass).
             yarn install --offline --frozen-lockfile --ignore-engines \
               --ignore-scripts --no-progress --non-interactive
             patchShebangs node_modules/
@@ -106,9 +102,29 @@
             runHook postInstall
           '';
         };
+
+        # What GitHub Pages serves: the site and its PDF.
+        site = pkgs.runCommand "resume-site"
+          {
+            nativeBuildInputs = [ pkgs.chromium ];
+            FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ ]; };
+          } ''
+          export HOME=$TMPDIR
+          cp -r --no-preserve=mode ${build} $out
+          # --no-sandbox: the nix sandbox has no user namespaces for chromium's own.
+          # The time budget lets the page render before it prints.
+          chromium --headless --no-sandbox --disable-gpu --allow-file-access-from-files \
+            --virtual-time-budget=10000 --no-pdf-header-footer \
+            --print-to-pdf=$out/resume.pdf file://$out/index.html
+          test -s $out/resume.pdf
+        '';
       in
       {
-        packages.default = build;
+        packages = {
+          default = build;
+        } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          inherit site; # nixpkgs has no chromium for darwin
+        };
 
         checks = {
           inherit build;
@@ -120,9 +136,6 @@
         # `nix develop`
         devShells.default = pkgs.mkShell {
           buildInputs = devDeps;
-          shellHook = ''
-            export DISPLAY=:9.0
-          '';
         };
       });
 }
