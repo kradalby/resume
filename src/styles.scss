@@ -1,3 +1,9 @@
 @import '../node_modules/typeface-open-sans/index.css';
 @import '../node_modules/reset-css/reset.css';
 @import '../node_modules/paper-css/paper.css';
+
+// The PDF: paper.css draws the page's own margins.
+@page {
+    size: A4;
+    margin: 0;
+}

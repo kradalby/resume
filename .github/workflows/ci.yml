@@ -18,18 +18,13 @@ jobs:
     with:
       systems: x86_64-linux aarch64-linux
 
-  render-deploy:
-    runs-on: ubuntu-latest
+  deploy:
     needs: nix
-    # Best-effort: the electron PDF render pulls node-sass (deprecated, fails to
-    # build natively on current Node). Tracked separately; don't fail CI on it.
-    continue-on-error: true
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
     permissions:
       # peaceiris/actions-gh-pages pushes to the gh-pages branch.
       contents: write
-    defaults:
-      run:
-        shell: nix develop --command bash -e {0}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -40,18 +35,11 @@ jobs:
       - name: Setup Nix cache (hestia)
         uses: Mic92/hestia@v3.1.0
 
-      - name: Install dependencies
-        run: make install
-
-      - name: Run build
-        run: make build
-
-      - name: Run render
-        run: xvfb-run yarn electron-pdf $GITHUB_WORKSPACE/dist/index.html $GITHUB_WORKSPACE/dist/resume.pdf
+      - name: Build the site
+        run: cp -rL --no-preserve=mode "$(nix build --no-link --print-out-paths .#site)" dist
 
       - name: Deploy to Github Pages
         uses: peaceiris/actions-gh-pages@v4.1.0
-        if: ${{ github.ref == 'refs/heads/main' }}
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./dist
