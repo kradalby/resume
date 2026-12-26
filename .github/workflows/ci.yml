@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions: {}
+
+jobs:
+  nix:
+    uses: kradalby/kranix/.github/workflows/flake.yml@main
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    with:
+      systems: x86_64-linux aarch64-linux
+
+  render-deploy:
+    runs-on: ubuntu-latest
+    needs: nix
+    # Best-effort: the electron PDF render pulls node-sass (deprecated, fails to
+    # build natively on current Node). Tracked separately; don't fail CI on it.
+    continue-on-error: true
+    permissions:
+      # peaceiris/actions-gh-pages pushes to the gh-pages branch.
+      contents: write
+    defaults:
+      run:
+        shell: nix develop --command bash -e {0}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Install Nix
+        uses: NixOS/nix-installer-action@v1.0.0
+
+      - name: Setup Nix cache (hestia)
+        uses: Mic92/hestia@v3.1.0
+
+      - name: Install dependencies
+        run: make install
+
+      - name: Run build
+        run: make build
+
+      - name: Run render
+        run: xvfb-run yarn electron-pdf $GITHUB_WORKSPACE/dist/index.html $GITHUB_WORKSPACE/dist/resume.pdf
+
+      - name: Deploy to Github Pages
+        uses: peaceiris/actions-gh-pages@v4.1.0
+        if: ${{ github.ref == 'refs/heads/main' }}
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          cname: resume.kradalby.no
